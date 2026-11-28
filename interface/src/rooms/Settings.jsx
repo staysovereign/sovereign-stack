@@ -6,9 +6,11 @@ export default function Settings() {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [health, setHealth] = useState(null);
 
   useEffect(() => {
     api.settings().then(setS).catch((e) => setError(e.message));
+    api.health().then((d) => setHealth(d.checks)).catch(() => setHealth([]));
   }, []);
 
   function set(key, value) {
@@ -103,6 +105,25 @@ export default function Settings() {
           <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
         </div>
       </form>
+
+      <div className="card" style={{ display: "grid", gap: "0.6rem", marginTop: "1.25rem" }}>
+        <div style={{ fontWeight: 600 }}>Connections</div>
+        <p style={{ fontSize: "0.85rem", color: "var(--muted)", margin: 0 }}>
+          Checked every couple of minutes. If one stays down for ~6 minutes you get an SMS (after quiet hours).
+        </p>
+        {health === null && <p style={{ color: "var(--muted)", fontSize: "0.875rem" }}>Loading…</p>}
+        {health && health.length === 0 && (
+          <p style={{ color: "var(--muted)", fontSize: "0.875rem" }}>No checks have run yet.</p>
+        )}
+        {health && health.map((c) => (
+          <div key={c.name} className="row" style={{ justifyContent: "space-between", gap: "1rem" }}>
+            <span>{c.label}</span>
+            <span style={{ fontSize: "0.85rem", color: c.ok ? "var(--muted)" : "var(--danger, #c0392b)" }}>
+              {c.ok ? "OK" : `Down${c.since ? ` since ${c.since.slice(11, 16)} UTC` : ""} — ${c.detail}`}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

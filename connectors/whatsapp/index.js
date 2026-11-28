@@ -40,11 +40,14 @@ let fetchFn;
 async function api(method, path, { query = {}, body } = {}) {
   if (!fetchFn) fetchFn = (await import('node-fetch')).default;
   const url = new URL(HS + path);
-  url.searchParams.set('access_token', TOKEN);
   for (const [k, v] of Object.entries(query)) if (v != null) url.searchParams.set(k, String(v));
+  // Token goes in the Authorization header, never the URL: fetch errors embed
+  // the URL in err.message, which the sync loop logs on every failure.
+  const headers = { Authorization: `Bearer ${TOKEN}` };
+  if (body) headers['Content-Type'] = 'application/json';
   const res = await fetchFn(url.toString(), {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`);

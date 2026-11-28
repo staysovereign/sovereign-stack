@@ -179,6 +179,72 @@ CREATE TABLE IF NOT EXISTS auth (
 )
 """
 
+# ── Experimental: ask/world SMS AI commands (reply/router.py) ─────────────────
+
+# One row per command ('ask' or 'world') holding the last exchange, so a
+# follow-up SMS sent soon after can reference it without restating context.
+_CREATE_AI_FOLLOWUP = """
+CREATE TABLE IF NOT EXISTS ai_followup (
+    command    TEXT PRIMARY KEY,
+    question   TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+# Reminders created via the 'world' command's set_reminder tool. Drained by
+# reply/reminders.py, same polling pattern as delivery/worker.py's quiet-hours drain.
+_CREATE_REMINDERS = """
+CREATE TABLE IF NOT EXISTS reminders (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    text       TEXT NOT NULL,
+    due_at     TEXT NOT NULL,
+    sent       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+# Durable inbox: every ingested message is written here *before* /ingest acks,
+# so a core restart can't lose messages sitting in the in-memory queues.
+# stage: 'engine' (awaiting evaluation) → 'delivery' (PASSed, awaiting SMS) → 'done'.
+# dedup_key (platform + connector-side id) drops webhook/connector retries.
+_CREATE_INBOX = """
+CREATE TABLE IF NOT EXISTS inbox (
+    message_id   TEXT PRIMARY KEY,
+    dedup_key    TEXT NOT NULL UNIQUE,
+    message_json TEXT NOT NULL,
+    stage        TEXT NOT NULL DEFAULT 'engine',
+    result_json  TEXT,
+    received_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+# Dashboard sessions. Only a SHA-256 of each token is stored, so a DB leak
+# doesn't hand out live sessions. Survives core restarts; expires after a TTL.
+_CREATE_AUTH_SESSIONS = """
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL
+)
+"""
+
+# Health watchdog state (monitor/watchdog.py): one row per check.
+_CREATE_HEALTH_STATE = """
+CREATE TABLE IF NOT EXISTS health_state (
+    name          TEXT PRIMARY KEY,
+    label         TEXT NOT NULL,
+    ok            INTEGER NOT NULL DEFAULT 1,
+    fail_count    INTEGER NOT NULL DEFAULT 0,
+    since         TEXT,               -- when the current failure started
+    detail        TEXT NOT NULL DEFAULT '',
+    alerted       INTEGER NOT NULL DEFAULT 0,
+    last_alert_at TEXT,
+    checked_at    TEXT
+)
+"""
+
 # ── Default settings ──────────────────────────────────────────────────────────
 DEFAULT_SETTINGS = {
     "quiet_hours_enabled": "false",
@@ -229,6 +295,11 @@ async def init_db() -> None:
         await db.execute(_CREATE_ADVISOR_STATE)
         await db.execute(_CREATE_DELIVERY_HELD)
         await db.execute(_CREATE_AUTH)
+        await db.execute(_CREATE_AI_FOLLOWUP)
+        await db.execute(_CREATE_REMINDERS)
+        await db.execute(_CREATE_INBOX)
+        await db.execute(_CREATE_AUTH_SESSIONS)
+        await db.execute(_CREATE_HEALTH_STATE)
         await db.commit()
         await _migrate(db)
         await db.execute("INSERT OR IGNORE INTO auth (id) VALUES (1)")

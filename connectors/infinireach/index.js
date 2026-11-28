@@ -16,24 +16,24 @@
  *
  * Note: because InfiniReach is a cloud relay, it must reach this endpoint over
  * the internet — expose the connectors port publicly (port-forward or a tunnel
- * such as ngrok/cloudflared). Optionally set INFINIREACH_WEBHOOK_SECRET and add
- * ?secret=... to the webhook URL to reject unauthenticated calls.
+ * such as ngrok/cloudflared). INFINIREACH_WEBHOOK_SECRET is required: add
+ * ?secret=... to the webhook URL. Without it the webhook is disabled.
  */
 
 const express = require('express');
 const { dispatch, buildMessage, samePhone } = require('../shared/normalize');
+const { requireWebhookSecret } = require('../shared/webhookAuth');
 
 const router = express.Router();
 const DUMB_PHONE = (process.env.DUMB_PHONE_NUMBER || '').trim();
 const CORE_BASE = (process.env.CORE_INGEST_URL || 'http://core:8000/ingest').replace('/ingest', '');
-const WEBHOOK_SECRET = process.env.INFINIREACH_WEBHOOK_SECRET || '';
 
-async function forwardToReply(fromNumber, body) {
+async function forwardToReply(fromNumber, body, messageId) {
   const fetch = (await import('node-fetch')).default;
   const res = await fetch(`${CORE_BASE}/reply`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_number: fromNumber, body }),
+    body: JSON.stringify({ from_number: fromNumber, body, message_id: messageId || null }),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -41,10 +41,9 @@ async function forwardToReply(fromNumber, body) {
   }
 }
 
-router.post('/webhook', express.json(), async (req, res) => {
-  if (WEBHOOK_SECRET && req.query.secret !== WEBHOOK_SECRET) {
-    return res.status(403).json({ error: 'invalid secret' });
-  }
+const checkSecret = requireWebhookSecret('infinireach', 'INFINIREACH_WEBHOOK_SECRET');
+
+router.post('/webhook', checkSecret, express.json(), async (req, res) => {
 
   const event = req.body?.event;
   const data = req.body?.data || {};
@@ -66,7 +65,7 @@ router.post('/webhook', express.json(), async (req, res) => {
   // the canonical DUMB_PHONE so the core /reply check (strict equality) passes.
   if (DUMB_PHONE && samePhone(from, DUMB_PHONE)) {
     try {
-      await forwardToReply(DUMB_PHONE, body);
+      await forwardToReply(DUMB_PHONE, body, data.messageId);
     } catch (err) {
       console.error('[infinireach] reply forward failed:', err.message);
     }
@@ -81,6 +80,7 @@ router.post('/webhook', express.json(), async (req, res) => {
     group: null,
     metadata: {
       message_id: data.messageId || null,
+      source_id: data.messageId || null,
       device_id: data.deviceId || null,
       to: data.to || null,
       source: 'infinireach',

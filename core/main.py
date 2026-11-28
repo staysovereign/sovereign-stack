@@ -17,7 +17,8 @@ from core.api.decrees import router as decrees_router
 from core.api.advisor_api import router as advisor_router
 from core.api.chronicle import router as chronicle_router
 from core.api.settings_api import router as settings_router
-from core.db import init_db
+from core.api.health_api import router as health_router
+from core.db import get_db, init_db
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(name)s  %(message)s")
 
@@ -26,17 +27,25 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(name)s  %(messa
 async def lifespan(app: FastAPI):
     await init_db()
 
-    from engine.worker import run as engine_run
+    from engine.worker import recover as engine_recover, run as engine_run
     from delivery.worker import run as delivery_run
     from advisor.observer import run as advisor_run
+    from reply.reminders import run as reminders_run
+    from monitor.watchdog import run as watchdog_run
+    from voice.worker import run as voice_run
 
-    engine_task   = asyncio.create_task(engine_run(),   name="engine")
-    delivery_task = asyncio.create_task(delivery_run(), name="delivery")
-    advisor_task  = asyncio.create_task(advisor_run(),  name="advisor")
+    await engine_recover()
+
+    engine_task    = asyncio.create_task(engine_run(),     name="engine")
+    delivery_task  = asyncio.create_task(delivery_run(),   name="delivery")
+    advisor_task   = asyncio.create_task(advisor_run(),    name="advisor")
+    reminders_task = asyncio.create_task(reminders_run(),  name="reminders")
+    watchdog_task  = asyncio.create_task(watchdog_run(),   name="watchdog")
+    voice_task     = asyncio.create_task(voice_run(),      name="voice")
 
     yield
 
-    for task in (engine_task, delivery_task, advisor_task):
+    for task in (engine_task, delivery_task, advisor_task, reminders_task, watchdog_task, voice_task):
         task.cancel()
         try:
             await task
@@ -55,7 +64,9 @@ async def require_auth(request: Request, call_next):
     path = request.url.path
     if path.startswith("/api/") and not path.startswith("/api/auth/"):
         token = auth.bearer_from_header(request.headers.get("authorization"))
-        if not auth.check_token(token):
+        async with get_db() as db:
+            valid = await auth.check_token(db, token)
+        if not valid:
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
     return await call_next(request)
 
@@ -69,6 +80,7 @@ app.include_router(decrees_router)
 app.include_router(advisor_router)
 app.include_router(chronicle_router)
 app.include_router(settings_router)
+app.include_router(health_router)
 
 
 @app.get("/health")

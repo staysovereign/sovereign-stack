@@ -5,9 +5,14 @@ from datetime import datetime, timezone
 
 import aiosqlite
 
+from advisor.ollama import generate as ollama_generate
 from core.db import get_db, get_setting
+from reply import claude
+from reply.context import recent_activity_summary
+from reply.followup import get_followup, save_followup
 from reply.parser import CommandType, ParsedCommand, parse
 from reply.sender import send_reply
+from reply.sms_text import sanitize_for_sms
 from reply.session import get_active_session, get_session_by_index, get_session_by_name, mark_used
 
 log = logging.getLogger("sovereign.reply")
@@ -32,6 +37,16 @@ async def _dispatch(cmd: ParsedCommand, db: aiosqlite.Connection) -> str:
 
     if cmd.type == CommandType.READ:
         return await _cmd_read(cmd.index, db)
+
+    if cmd.type == CommandType.ASK:
+        return await _cmd_ask(cmd.text, db)
+
+    if cmd.type == CommandType.ASK_WORLD:
+        return await _cmd_ask_world(cmd.text, db)
+
+    if cmd.type == CommandType.MESSAGE:
+        from reply.outreach import send_to_council
+        return await send_to_council(cmd.text, db)
 
     if cmd.type == CommandType.REPLY_LATEST:
         return await _cmd_reply_session(await get_active_session(db), cmd.text, db)
@@ -125,12 +140,16 @@ async def _cmd_status(db: aiosqlite.Connection) -> str:
     quiet_end = await get_setting(db, "quiet_hours_end") or "07:00"
     next_line = f"Window ends: {quiet_end}" if quiet_enabled else "Quiet hours: off"
 
+    from monitor.watchdog import summary as health_summary
+    links_line = await health_summary(db)
+
     return (
         f"SOVEREIGN {now_str}\n"
         f"Held: {held_count} • Urgent: {urgent_today} today\n"
         f"{last_line}\n"
         f"{council_line}\n"
         f"{next_line}"
+        + (f"\n{links_line}" if links_line else "")
     )
 
 
@@ -180,3 +199,63 @@ async def _cmd_read(index: int | None, db: aiosqlite.Connection) -> str:
     body = msg["content"].get("body") or "[media — no text content]"
 
     return f"[{tag}] {name} • {ts}\n{body}"
+
+
+async def _cmd_ask(question: str | None, db: aiosqlite.Connection) -> str:
+    if not question:
+        return "SOVEREIGN: Usage: ask <question>"
+
+    followup = await get_followup("ask", db)
+    history_block = (
+        f"Previous question: {followup[0]}\nPrevious answer: {followup[1]}\n\n"
+        if followup else ""
+    )
+    context = await recent_activity_summary(db)
+
+    prompt = (
+        "You are a helpful assistant reachable only by SMS, a medium with a hard "
+        "120-character limit. Answer in under 100 characters — as short as possible, "
+        "no preamble, no markdown, one sentence if at all possible.\n\n"
+        f"{history_block}"
+        "The user's own Sovereign message activity, for reference if relevant "
+        f"to the question (don't list it unless asked):\n{context}\n\n"
+        f"Question: {question}"
+    )
+    answer = await ollama_generate(prompt, timeout=75)
+    if not answer:
+        return "SOVEREIGN: AI agent unavailable right now."
+
+    answer = sanitize_for_sms(answer)[:120]
+    await save_followup("ask", question, answer, db)
+    return answer
+
+
+async def _cmd_ask_world(question: str | None, db: aiosqlite.Connection) -> str:
+    if not question:
+        return "SOVEREIGN: Usage: world <question>"
+
+    if not await claude.available():
+        return "SOVEREIGN: 'world' needs ANTHROPIC_API_KEY set — not configured."
+
+    followup = await get_followup("world", db)
+    history = (
+        [{"role": "user", "content": followup[0]}, {"role": "assistant", "content": followup[1]}]
+        if followup else None
+    )
+
+    prompt = (
+        "You are a helpful assistant reachable only by SMS, a medium with a hard "
+        "120-character limit. Use web search if the question needs current "
+        "information, or a tool if the user asks to be reminded of something or "
+        "wants a contact added as VIP. Answer in under 100 characters — as short "
+        "as possible, no preamble, no markdown, one sentence if at all possible.\n\n"
+        f"Question: {question}"
+    )
+    answer, action_taken = await claude.generate(prompt, history=history, db=db)
+    if not answer:
+        return "SOVEREIGN: Claude unavailable right now."
+
+    answer = sanitize_for_sms(answer)[:120]
+    if not action_taken:
+        await save_followup("world", question, answer, db)
+    return answer

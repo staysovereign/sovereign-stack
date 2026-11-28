@@ -53,7 +53,12 @@ def _build_body(message: NormalizedMessage, result: EngineResult) -> str:
         minutes = window // 60
         return f"⚡ {count} messages in {minutes} min"
 
-    # Voice note
+    # Voice note — with its transcript when we have one. The transcript is
+    # made GSM-7 safe: accents would switch the SMS to UCS-2 (~70 chars).
+    if content.type == ContentType.VOICE and content.body:
+        from reply.sms_text import sanitize_for_sms
+        duration = f" {content.duration_seconds}s" if content.duration_seconds else ""
+        return f"Voice{duration}: {sanitize_for_sms(content.body)}"
     if content.type == ContentType.VOICE:
         duration = f" ({content.duration_seconds}s)" if content.duration_seconds else ""
         tier_label = _tier_label(result)

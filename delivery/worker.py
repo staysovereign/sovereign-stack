@@ -5,6 +5,7 @@ import logging
 
 import aiosqlite
 
+from core import inbox
 from core.db import get_db
 from core.delivery_queue import DeliveryItem, delivery_queue
 from delivery.formatter import format_sms
@@ -29,7 +30,11 @@ async def run() -> None:
                 item: DeliveryItem = await delivery_queue.get()
                 try:
                     await _process(item, db)
+                    # Sent, held for quiet hours, or held after a failed send —
+                    # either way it's now recorded durably elsewhere.
+                    await inbox.mark_done(str(item.message.id), db)
                 except Exception:
+                    # Left at stage 'delivery' in the inbox: retried on next start.
                     log.exception("Delivery error for message %s", item.message.id)
                 finally:
                     delivery_queue.task_done()
@@ -55,6 +60,7 @@ async def _process(item: DeliveryItem, db: aiosqlite.Connection) -> None:
         await _hold_at_delivery(item, db)
         return
 
+    message = await _maybe_transcribe(message)
     sms_body = format_sms(message, result, council_name)
     send_result = await send(sms_body)
     record_urgent_delivery()
@@ -94,6 +100,41 @@ async def _process(item: DeliveryItem, db: aiosqlite.Connection) -> None:
             EngineResult(decision=Decision.HOLD, tier=result.tier, reason=reason),
             db,
         )
+
+
+# An urgent voice note waits at most this long for its transcript before the
+# SMS goes out without it. Measured on CPU (whisper small, 4 threads):
+# ~0.7 s per second of audio, so notes longer than URGENT_MAX_AUDIO_SECS
+# couldn't make it anyway — they're sent straight away instead of waiting.
+URGENT_TRANSCRIBE_TIMEOUT = 30
+URGENT_MAX_AUDIO_SECS = 40
+
+
+async def _maybe_transcribe(message):
+    from core.models.message import ContentType
+    from voice import transcribe as tx
+
+    if message.content.type != ContentType.VOICE or message.content.body or not tx.enabled():
+        return message
+    if (message.content.duration_seconds or 0) > URGENT_MAX_AUDIO_SECS:
+        log.info("Urgent voice note is %ss — too long to transcribe before the SMS",
+                 message.content.duration_seconds)
+        return message
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            out = await asyncio.wait_for(
+                tx.transcribe(message, client, timeout=URGENT_TRANSCRIBE_TIMEOUT),
+                timeout=URGENT_TRANSCRIBE_TIMEOUT,
+            )
+    except asyncio.TimeoutError:
+        log.warning("Urgent voice note not transcribed within %ss — sending without transcript",
+                    URGENT_TRANSCRIBE_TIMEOUT)
+        return message
+    if out.status != "ok":
+        log.warning("Urgent voice note not transcribed: %s", out.reason)
+        return message
+    return tx.with_transcript(message, out.text)
 
 
 async def _create_reply_session(

@@ -26,20 +26,23 @@
  *   from == DUMB_PHONE_NUMBER → POST /reply  (your dumb-phone reply command)
  *   from == anyone else       → POST /ingest (urgency engine, as an SMS)
  *
- * Optional: set ANDROID_SMS_GATEWAY_WEBHOOK_SECRET and append ?secret=... to the
- * webhook URL to reject unauthenticated calls.
+ * Required: set ANDROID_SMS_GATEWAY_WEBHOOK_SECRET and append ?secret=... to the
+ * webhook URL (or send it as an X-Webhook-Secret header). Without it the webhook
+ * is disabled — the sender number alone is forgeable by anyone on the network.
  */
 
 const express = require('express');
 const { dispatch, buildMessage, samePhone } = require('../shared/normalize');
+const { requireWebhookSecret } = require('../shared/webhookAuth');
 
 const router = express.Router();
 const DUMB_PHONE = (process.env.DUMB_PHONE_NUMBER || '').trim();
 const CORE_BASE = (process.env.CORE_INGEST_URL || 'http://core:8000/ingest').replace('/ingest', '');
-const WEBHOOK_SECRET = process.env.ANDROID_SMS_GATEWAY_WEBHOOK_SECRET || '';
 
 const FROM_KEYS = ['from', 'sender', 'phoneNumber', 'phone', 'number', 'address', 'originator'];
 const BODY_KEYS = ['text', 'message', 'body', 'content', 'msg'];
+// Gateway-side message id, used by core to drop duplicate webhook retries.
+const ID_KEYS = ['messageId', 'message_id', 'smsId', 'id'];
 
 function pick(obj, keys) {
   for (const k of keys) {
@@ -58,25 +61,25 @@ function flatten(body) {
   return merged;
 }
 
-async function forwardToReply(fromNumber, body) {
+async function forwardToReply(fromNumber, body, messageId) {
   const fetch = (await import('node-fetch')).default;
   const res = await fetch(`${CORE_BASE}/reply`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_number: fromNumber, body }),
+    body: JSON.stringify({ from_number: fromNumber, body, message_id: messageId || null }),
   });
   if (!res.ok) throw new Error(`Core /reply rejected [${res.status}]: ${await res.text()}`);
 }
 
-router.post('/webhook', express.json(), express.urlencoded({ extended: true }), async (req, res) => {
-  if (WEBHOOK_SECRET && req.query.secret !== WEBHOOK_SECRET) {
-    return res.status(403).json({ error: 'invalid secret' });
-  }
+const checkSecret = requireWebhookSecret('android', 'ANDROID_SMS_GATEWAY_WEBHOOK_SECRET');
+
+router.post('/webhook', checkSecret, express.json(), express.urlencoded({ extended: true }), async (req, res) => {
 
   const raw = req.body || {};
   const src = flatten(raw);
   const from = pick(src, FROM_KEYS);
   const body = pick(src, BODY_KEYS);
+  const sourceId = pick(src, ID_KEYS) || null;
 
   if (!from) {
     console.warn('[android] inbound webhook: no sender field found. Raw payload:', JSON.stringify(raw).slice(0, 400));
@@ -88,7 +91,7 @@ router.post('/webhook', express.json(), express.urlencoded({ extended: true }), 
   // strict /reply equality check passes.
   if (DUMB_PHONE && samePhone(from, DUMB_PHONE)) {
     try {
-      await forwardToReply(DUMB_PHONE, body);
+      await forwardToReply(DUMB_PHONE, body, sourceId);
       console.log('[android] dumb-phone reply forwarded to /reply');
     } catch (err) {
       console.error('[android] reply forward failed:', err.message);
@@ -102,7 +105,7 @@ router.post('/webhook', express.json(), express.urlencoded({ extended: true }), 
     sender: { id: from, name: null, phone: from },
     content: { type: 'text', body },
     group: null,
-    metadata: { source: 'android-gateway' },
+    metadata: { source: 'android-gateway', source_id: sourceId },
   });
   try {
     await dispatch(normalized);

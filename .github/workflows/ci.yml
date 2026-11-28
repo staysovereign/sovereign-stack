@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [development, stable, experiment]
+  pull_request:
+
+jobs:
+  core:
+    name: Core (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"   # matches core/Dockerfile
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  connectors:
+    name: Connectors (Node)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connectors
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"   # matches connectors/Dockerfile
+          cache: npm
+          cache-dependency-path: connectors/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  interface:
+    name: Interface build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: interface
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: interface/package-lock.json
+      - run: npm ci
+      - run: npm run build

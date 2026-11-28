@@ -51,6 +51,10 @@ mautrix-meta/registration.yaml
 mautrix-meta/*.db
 mautrix-meta/*.db-wal
 mautrix-meta/*.db-shm
+mautrix-meta/logs/
+# Stale copies of generated files still hold (old) secrets
+*.old
+*.bak
 backups/
 .backups/
 
@@ -63,6 +67,8 @@ backups/
 *.swo
 .vscode/*
 !.vscode/settings.json
+# Per-user Claude Code permissions (local paths, personal commands)
+.claude/settings.local.json
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store
