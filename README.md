@@ -220,7 +220,7 @@ Bridge checks need each bridge's provisioning secret in `.env` (`WHATSAPP_PROVIS
 
 ### Experimental AI SMS commands
 
-Two extra SMS commands, `ask` and `world` (full syntax in [SMS command reference](#sms-command-reference) below), let you text a question — or, for `world`, an action — from the dumb phone and get an AI answer back. Not merged to `development` yet; still rough around the edges (see **Known limitations** below).
+Two extra SMS commands, `ask` and `world` (full syntax in [SMS command reference](#sms-command-reference) below), let you text a question — or, for `world`, an action — from the dumb phone and get an AI answer back. Still experimental and rough around the edges (see **Known limitations** below).
 
 **`ask` — local, offline, free.** Answered by the same Ollama model the Advisor uses (`OLLAMA_URL`/`OLLAMA_MODEL`, in `.env.example` under "The Advisor"). Nothing leaves the machine. No extra config needed beyond what the Advisor already requires.
 
