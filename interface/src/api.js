@@ -58,6 +58,9 @@ export const api = {
     request("POST", "/auth/change", { current_password, new_password }),
   authLogout:  () => request("POST", "/auth/logout"),
 
+  // System health (watchdog)
+  health:      () => request("GET", "/health"),
+
   // Vault
   vault:          (page = 1, retrieved = false) => request("GET", `/vault?page=${page}&retrieved=${retrieved}`),
   vaultRetrieve:  (id) => request("POST", `/vault/${id}/retrieve`),

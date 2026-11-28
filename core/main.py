@@ -17,6 +17,7 @@ from core.api.decrees import router as decrees_router
 from core.api.advisor_api import router as advisor_router
 from core.api.chronicle import router as chronicle_router
 from core.api.settings_api import router as settings_router
+from core.api.health_api import router as health_router
 from core.db import get_db, init_db
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(name)s  %(message)s")
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI):
     from delivery.worker import run as delivery_run
     from advisor.observer import run as advisor_run
     from reply.reminders import run as reminders_run
+    from monitor.watchdog import run as watchdog_run
 
     await engine_recover()
 
@@ -37,10 +39,11 @@ async def lifespan(app: FastAPI):
     delivery_task  = asyncio.create_task(delivery_run(),   name="delivery")
     advisor_task   = asyncio.create_task(advisor_run(),    name="advisor")
     reminders_task = asyncio.create_task(reminders_run(),  name="reminders")
+    watchdog_task  = asyncio.create_task(watchdog_run(),   name="watchdog")
 
     yield
 
-    for task in (engine_task, delivery_task, advisor_task, reminders_task):
+    for task in (engine_task, delivery_task, advisor_task, reminders_task, watchdog_task):
         task.cancel()
         try:
             await task
@@ -75,6 +78,7 @@ app.include_router(decrees_router)
 app.include_router(advisor_router)
 app.include_router(chronicle_router)
 app.include_router(settings_router)
+app.include_router(health_router)
 
 
 @app.get("/health")

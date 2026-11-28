@@ -230,6 +230,21 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 )
 """
 
+# Health watchdog state (monitor/watchdog.py): one row per check.
+_CREATE_HEALTH_STATE = """
+CREATE TABLE IF NOT EXISTS health_state (
+    name          TEXT PRIMARY KEY,
+    label         TEXT NOT NULL,
+    ok            INTEGER NOT NULL DEFAULT 1,
+    fail_count    INTEGER NOT NULL DEFAULT 0,
+    since         TEXT,               -- when the current failure started
+    detail        TEXT NOT NULL DEFAULT '',
+    alerted       INTEGER NOT NULL DEFAULT 0,
+    last_alert_at TEXT,
+    checked_at    TEXT
+)
+"""
+
 # ── Default settings ──────────────────────────────────────────────────────────
 DEFAULT_SETTINGS = {
     "quiet_hours_enabled": "false",
@@ -284,6 +299,7 @@ async def init_db() -> None:
         await db.execute(_CREATE_REMINDERS)
         await db.execute(_CREATE_INBOX)
         await db.execute(_CREATE_AUTH_SESSIONS)
+        await db.execute(_CREATE_HEALTH_STATE)
         await db.commit()
         await _migrate(db)
         await db.execute("INSERT OR IGNORE INTO auth (id) VALUES (1)")

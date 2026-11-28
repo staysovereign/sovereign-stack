@@ -204,6 +204,20 @@ Sovereign parses capcom6's payload automatically (sender from `phoneNumber`, tex
 
 Webhook retries are de-duplicated: core drops a repeated inbound message (same gateway message id) and a repeated dumb-phone command (same id, or the same text within 2 minutes), so a slow ack never sends your reply twice.
 
+### Health alerts
+
+Core runs a watchdog that checks, every 2 minutes, the things whose failure would otherwise look like a quiet day:
+
+| Check | Fails when |
+|---|---|
+| Matrix server | Synapse's `/health` is unreachable |
+| WhatsApp / Instagram | the bridge is unreachable, has no login, or the login isn't `CONNECTED` (e.g. `BAD_CREDENTIALS` after WhatsApp unlinks the device) |
+| SMS gateway | the last 3 real sends all failed |
+
+If a check stays failing for ~6 minutes you get an SMS such as `SOVEREIGN ALERT: WhatsApp down since 14:02 UTC - BAD_CREDENTIALS`, repeated every 24 h while it lasts, and a short "back online" SMS when it recovers. Alerts wait for quiet hours to end rather than waking you. (An SMS-gateway alert can only arrive once the gateway works again, so it's phrased as a recap pointing you at the Vault.) The `status` command adds a `Links:` line, and **Settings → Connections** in the dashboard shows each check.
+
+Bridge checks need each bridge's provisioning secret in `.env` (`WHATSAPP_PROVISIONING_SECRET`, `INSTAGRAM_PROVISIONING_SECRET`); see `.env.example` for the one-liner that reads it from the bridge's `config.yaml`. Without it that bridge simply isn't checked.
+
 ### Experimental AI SMS commands
 
 Two extra SMS commands, `ask` and `world` (full syntax in [SMS command reference](#sms-command-reference) below), let you text a question — or, for `world`, an action — from the dumb phone and get an AI answer back. Not merged to `development` yet; still rough around the edges (see **Known limitations** below).

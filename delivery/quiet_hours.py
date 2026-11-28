@@ -47,6 +47,14 @@ async def should_deliver(
     return False
 
 
+async def in_quiet_window(db: aiosqlite.Connection) -> bool:
+    """True if quiet hours are enabled and we're inside the window right now
+    (no per-sender overrides — for system notices like health alerts)."""
+    if (await get_setting(db, "quiet_hours_enabled")) != "true":
+        return False
+    return await _in_quiet_hours(db)
+
+
 async def _in_quiet_hours(db: aiosqlite.Connection) -> bool:
     start_str = await get_setting(db, "quiet_hours_start") or "22:00"
     end_str = await get_setting(db, "quiet_hours_end") or "07:00"

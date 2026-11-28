@@ -136,12 +136,16 @@ async def _cmd_status(db: aiosqlite.Connection) -> str:
     quiet_end = await get_setting(db, "quiet_hours_end") or "07:00"
     next_line = f"Window ends: {quiet_end}" if quiet_enabled else "Quiet hours: off"
 
+    from monitor.watchdog import summary as health_summary
+    links_line = await health_summary(db)
+
     return (
         f"SOVEREIGN {now_str}\n"
         f"Held: {held_count} • Urgent: {urgent_today} today\n"
         f"{last_line}\n"
         f"{council_line}\n"
         f"{next_line}"
+        + (f"\n{links_line}" if links_line else "")
     )
 
 
