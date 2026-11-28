@@ -60,11 +60,11 @@ def test_configured_checks_from_env(monkeypatch):
     for k in ("MATRIX_HOMESERVER_URL", "WHATSAPP_PROVISIONING_SECRET", "INSTAGRAM_PROVISIONING_SECRET"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("MATRIX_USER_ID", "@me:hs")
-    assert [c.name for c in checks.configured_checks()] == ["sms"]
+    assert [c.name for c in checks.configured_checks()] == ["sms", "backup"]
 
     monkeypatch.setenv("MATRIX_HOMESERVER_URL", "http://synapse:8008")
     monkeypatch.setenv("WHATSAPP_PROVISIONING_SECRET", "s")
-    assert [c.name for c in checks.configured_checks()] == ["matrix", "bridge:whatsapp", "sms"]
+    assert [c.name for c in checks.configured_checks()] == ["matrix", "bridge:whatsapp", "sms", "backup"]
 
 
 FAIL = CheckResult("bridge:whatsapp", "WhatsApp", False, "BAD_CREDENTIALS")
@@ -146,3 +146,14 @@ async def test_summary(db):
     assert await watchdog.summary(db) == "Links: all ok"
     await watchdog.evaluate(FAIL, db)
     assert await watchdog.summary(db) == "Links: WhatsApp DOWN"
+
+
+async def test_backup_check(db):
+    assert (await checks._backups(None, db)).ok                     # never backed up → silent
+    await db.execute("INSERT INTO settings (key, value) VALUES ('last_backup_at', datetime('now', '-1 hour'))")
+    await db.commit()
+    assert (await checks._backups(None, db)).ok
+    await db.execute("UPDATE settings SET value = datetime('now', '-3 days') WHERE key = 'last_backup_at'")
+    await db.commit()
+    r = await checks._backups(None, db)
+    assert not r.ok and "last good backup" in r.detail

@@ -88,6 +88,23 @@ async def _sms_gateway(client: httpx.AsyncClient, db: aiosqlite.Connection) -> C
     return CheckResult("sms", "SMS gateway", True)
 
 
+BACKUP_MAX_AGE_HOURS = 48
+
+
+async def _backups(client: httpx.AsyncClient, db: aiosqlite.Connection) -> CheckResult:
+    """Backups write `last_backup_at` (scripts/backup_tool.py). Only checked
+    once a backup has ever run, so installs without backups don't nag."""
+    row = await (
+        await db.execute(
+            "SELECT value, value < datetime('now', ?) AS stale FROM settings WHERE key = 'last_backup_at'",
+            (f"-{BACKUP_MAX_AGE_HOURS} hours",),
+        )
+    ).fetchone()
+    if row is None or not row["stale"]:
+        return CheckResult("backup", "Backups", True)
+    return CheckResult("backup", "Backups", False, f"last good backup {row['value'][:16]} UTC")
+
+
 def configured_checks() -> list[Check]:
     """Checks enabled by the current environment. Bridges are only checked when
     their provisioning secret is set (it's in each bridge's config.yaml)."""
@@ -108,4 +125,5 @@ def configured_checks() -> list[Check]:
             checks.append(_bridge_check(name, label, url, secret, user_id))
 
     checks.append(Check("sms", "SMS gateway", _sms_gateway))
+    checks.append(Check("backup", "Backups", _backups))
     return checks

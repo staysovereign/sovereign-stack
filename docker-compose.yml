@@ -158,6 +158,32 @@ services:
     networks:
       - sovereign
 
+  # ── Backup tool (run via `make backup` / `make backup-verify` / `make restore`) ──
+  # One-off container with every piece of state mounted; see scripts/backup_tool.py.
+  # No network: it only reads/writes local files.
+  backup:
+    build:
+      context: .
+      dockerfile: core/Dockerfile
+    profiles: [tools]
+    user: root
+    network_mode: none
+    entrypoint: ["python3", "/scripts/backup_tool.py"]
+    environment:
+      - BACKUP_KEEP=${BACKUP_KEEP:-14}
+      - BACKUP_MEDIA=${BACKUP_MEDIA:-0}
+      - HOST_UID=${HOST_UID:-0}
+      - HOST_GID=${HOST_GID:-0}
+    volumes:
+      - sovereign_data:/vol/sovereign
+      - synapse_data:/vol/synapse
+      - connector_data:/vol/connectors
+      - ./mautrix:/vol/mautrix
+      - ./mautrix-meta:/vol/mautrix-meta
+      - ./:/project
+      - ./backups:/out
+      - ./scripts:/scripts:ro
+
 volumes:
   sovereign_data:
   ollama_data:

@@ -1,4 +1,7 @@
-.PHONY: setup up up-whatsapp down logs status backup restore ollama-pull whatsapp-qr update
+# Recipes use bash features (read -p); Debian's /bin/sh is dash.
+SHELL := /bin/bash
+
+.PHONY: setup setup-whatsapp up up-whatsapp down logs status backup backup-verify restore backup-cron ollama-pull whatsapp-qr update
 
 # ── Setup ──────────────────────────────────────────────────────────────────────
 setup:
@@ -37,21 +40,38 @@ whatsapp-qr:
 	docker compose --profile whatsapp logs -f mautrix
 
 # ── Data ──────────────────────────────────────────────────────────────────────
-# Backup: dump the SQLite DB to ./backups/sovereign-YYYY-MM-DD.db
+# Full backup of all state (Sovereign DB, Synapse, bridge sessions/configs,
+# connector state, .env) into ./backups/sovereign-<timestamp>.tar.gz. Safe while
+# running (SQLite online backup), verified after writing, keeps the newest
+# BACKUP_KEEP (14). BACKUP_MEDIA=1 also includes Synapse's media store (~GBs).
+BACKUP_RUN = HOST_UID=$$(id -u) HOST_GID=$$(id -g) docker compose --profile tools run --rm -T backup
+
 backup:
 	@mkdir -p backups
-	@DATE=$$(date +%Y-%m-%d); \
-	docker compose exec core sh -c \
-	  "sqlite3 /data/sovereign.db .dump" > "backups/sovereign-$$DATE.sql" && \
-	echo "Backed up to backups/sovereign-$$DATE.sql"
+	@$(BACKUP_RUN) backup
 
-# Restore from a backup: make restore FILE=backups/sovereign-2025-01-01.sql
+# Check an archive is complete and every DB passes integrity_check.
+backup-verify:
+	@test -n "$(FILE)" || (echo "Usage: make backup-verify FILE=backups/sovereign-....tar.gz" && exit 1)
+	@$(BACKUP_RUN) verify "$(notdir $(FILE))"
+
+# Restore everything from an archive: stops the stack, restores, starts it again.
+# The current .env is kept; the archived one is written to .env.from-backup.
 restore:
-	@test -n "$(FILE)" || (echo "Usage: make restore FILE=backups/filename.sql" && exit 1)
-	@echo "Restoring from $(FILE) — this will overwrite the current database."
+	@test -n "$(FILE)" || (echo "Usage: make restore FILE=backups/sovereign-....tar.gz" && exit 1)
+	@$(BACKUP_RUN) verify "$(notdir $(FILE))"
+	@echo "Restoring $(FILE) — this OVERWRITES the current databases and bridge sessions."
 	@read -p "Continue? [y/N] " c && [ "$$c" = "y" ]
-	docker compose exec -T core sh -c \
-	  "sqlite3 /data/sovereign.db < /dev/stdin" < "$(FILE)"
+	docker compose --profile whatsapp stop
+	@$(BACKUP_RUN) restore "$(notdir $(FILE))"
+	docker compose --profile whatsapp up -d
+
+# Install a daily 03:30 backup in your crontab (idempotent).
+backup-cron:
+	@mkdir -p backups
+	@line="30 3 * * * cd $(CURDIR) && make backup >> $(CURDIR)/backups/backup.log 2>&1"; \
+	( crontab -l 2>/dev/null | grep -vF "$(CURDIR) && make backup"; echo "$$line" ) | crontab - && \
+	echo "Installed: $$line"
 
 # ── Maintenance ───────────────────────────────────────────────────────────────
 update:

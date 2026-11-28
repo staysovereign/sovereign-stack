@@ -322,12 +322,33 @@ Run Sovereign only on **hardware you physically own**. This is deliberate — th
 ```bash
 make logs           # Tail all service logs
 make status         # Show running containers and health
-make backup         # Dump SQLite DB to ./backups/
+make backup         # Full, verified backup of all state to ./backups/
 make update         # Pull latest images and rebuild
 make ollama-pull    # Pull the Ollama LLM model
 make whatsapp-qr    # Tail the bridge logs (WhatsApp pairing / login)
 make up-whatsapp    # Start full stack with WhatsApp and Instagram bridges
 ```
+
+### Backups
+
+`make backup` writes `backups/sovereign-<timestamp>.tar.gz` (mode `600`) containing everything needed to rebuild this install:
+
+- `sovereign.db` — Vault, Council, Decrees, Chronicle, settings
+- Synapse — `homeserver.db`, `homeserver.yaml`, `signing.key` (media store only with `BACKUP_MEDIA=1`; it's large and re-fetchable)
+- Both bridges — their DB (**this is the WhatsApp/Instagram login session**), `config.yaml`, `registration.yaml`
+- Connector state and your `.env`
+
+It's safe while the stack runs: SQLite databases are copied with the online backup API (a plain copy of a WAL database can be inconsistent). Every archive is re-opened and `integrity_check`ed right after writing, and only the newest `BACKUP_KEEP` (default 14) are kept.
+
+```bash
+make backup-cron                                   # daily at 03:30 via your crontab (log: backups/backup.log)
+make backup-verify FILE=backups/sovereign-….tar.gz # check an archive without touching anything
+make restore FILE=backups/sovereign-….tar.gz       # verify → confirm → stop stack → restore → start
+```
+
+`restore` keeps your current `.env` and writes the archived one to `.env.from-backup` (on a fresh machine with no `.env`, it's restored directly). The health watchdog alerts by SMS if the last good backup is more than 48 h old.
+
+> The archive holds live sessions and secrets. `backups/` is on the same disk as the stack, so also copy archives somewhere else (an external drive, another machine) — a dead disk takes both otherwise.
 
 ---
 
