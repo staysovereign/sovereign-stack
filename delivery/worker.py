@@ -5,6 +5,7 @@ import logging
 
 import aiosqlite
 
+from core import inbox
 from core.db import get_db
 from core.delivery_queue import DeliveryItem, delivery_queue
 from delivery.formatter import format_sms
@@ -29,7 +30,11 @@ async def run() -> None:
                 item: DeliveryItem = await delivery_queue.get()
                 try:
                     await _process(item, db)
+                    # Sent, held for quiet hours, or held after a failed send —
+                    # either way it's now recorded durably elsewhere.
+                    await inbox.mark_done(str(item.message.id), db)
                 except Exception:
+                    # Left at stage 'delivery' in the inbox: retried on next start.
                     log.exception("Delivery error for message %s", item.message.id)
                 finally:
                     delivery_queue.task_done()

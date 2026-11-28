@@ -127,6 +127,7 @@ TELEGRAM_BOT_TOKEN=your-bot-token    # from @BotFather
 TWILIO_ACCOUNT_SID=ACxxx
 TWILIO_AUTH_TOKEN=xxx
 TWILIO_PHONE_NUMBER=+1987654321
+TWILIO_WEBHOOK_URL=https://your-host/sms/webhook   # needed for inbound: signatures are always verified
 ```
 
 For WhatsApp and Instagram, you additionally run the Matrix bridges (Synapse + mautrix-whatsapp / mautrix-meta); the `@sovereign` user's `MATRIX_ACCESS_TOKEN` is created during setup, and `BRIDGE_SELF_IDS` lists your own account ids so messages you send yourself aren't surfaced. See the **[Matrix Bridge Setup guide](docs/WHATSAPP_SETUP.md)**.
@@ -162,7 +163,7 @@ Both `infinireach` and `android` use a phone's SIM, so SMS is **local-to-local**
 POST  https://<your-public-host>/infinireach/webhook
 ```
 
-The connectors port must be reachable from the internet (port-forward or a tunnel like ngrok/cloudflared). Optionally set `INFINIREACH_WEBHOOK_SECRET` and append `?secret=…` to the URL to reject unauthenticated calls. Outbound works without any of this; only replies need the public webhook.
+The connectors port must be reachable from the internet (port-forward or a tunnel like ngrok/cloudflared). **`INFINIREACH_WEBHOOK_SECRET` is required** — append `?secret=…` to the URL (or send it as an `X-Webhook-Secret` header). Without it the webhook answers `503` and ignores the request, because the sender number in the payload is forgeable. Outbound works without any of this; only replies need the public webhook.
 
 **Android phone gateway (capcom6):** install **[capcom6 "SMS Gateway for Android"](https://github.com/capcom6/android-sms-gateway)** on a phone with a working SIM, enable its **Local server**, put the phone on the same network as Sovereign, then:
 
@@ -191,7 +192,7 @@ In **Local server** mode the app's Webhooks screen has no add form — webhooks 
 curl -X POST \
   -u "$ANDROID_SMS_GATEWAY_USER:$ANDROID_SMS_GATEWAY_PASS" \
   -H "Content-Type: application/json" \
-  -d '{"url": "https://<this-host-lan-ip>:4443/android/webhook", "event": "sms:received"}' \
+  -d '{"url": "https://<this-host-lan-ip>:4443/android/webhook?secret=<ANDROID_SMS_GATEWAY_WEBHOOK_SECRET>", "event": "sms:received"}' \
   http://<phone-ip>:8080/webhooks
 ```
 
@@ -199,7 +200,9 @@ Note: this is `/webhooks`, not the `/3rdparty/v1/webhooks` path used for **cloud
 
 This requires Sovereign's HTTPS listener to be up: a TLS cert/key must be present at `./certs/webhook.crt` / `./certs/webhook.key` (mounted read-only into the `connectors` container), with CN/SAN matching `<this-host-lan-ip>`. If those files are missing, `docker compose logs connectors` will show `no webhook TLS cert found — HTTPS webhook listener disabled` and capcom6's replies will never arrive (no error either side — just silence). Override the cert paths with `WEBHOOK_TLS_CERT` / `WEBHOOK_TLS_KEY`, and the listening port with `CONNECTORS_TLS_PORT`, if needed.
 
-Sovereign parses capcom6's payload automatically (sender from `phoneNumber`, text from `message`; it also accepts `from`/`sender`/`text`/`body` from other forwarders). A text from the dumb phone is routed to `/reply` (sent back to the original chat); anything else is ingested as an inbound SMS. Optionally set `ANDROID_SMS_GATEWAY_WEBHOOK_SECRET` and append `?secret=…` to the URL. No public tunnel needed — both phone and host are on your LAN.
+Sovereign parses capcom6's payload automatically (sender from `phoneNumber`, text from `message`; it also accepts `from`/`sender`/`text`/`body` from other forwarders). A text from the dumb phone is routed to `/reply` (sent back to the original chat); anything else is ingested as an inbound SMS. **`ANDROID_SMS_GATEWAY_WEBHOOK_SECRET` is required** (`setup.sh` generates it) and must be appended as `?secret=…` to the webhook URL, as in the `curl` above. Without it the webhook answers `503`: anyone on your network could otherwise forge a dumb-phone command just by putting your number in the payload. No public tunnel needed — both phone and host are on your LAN. To narrow exposure further, set `CONNECTORS_BIND_ADDR` to this host's LAN IP.
+
+Webhook retries are de-duplicated: core drops a repeated inbound message (same gateway message id) and a repeated dumb-phone command (same id, or the same text within 2 minutes), so a slow ack never sends your reply twice.
 
 ### Experimental AI SMS commands
 

@@ -4,6 +4,10 @@ import aiosqlite
 
 from reply.session import _normalize, get_session_by_name
 
+# Reminders are sent by SMS, so keep them sane: at least a minute out, at most a week.
+MIN_DELAY_MINUTES = 1
+MAX_DELAY_MINUTES = 7 * 24 * 60
+
 # Client-side tool definitions for the 'world' command (reply/claude.py).
 # Each must have a matching entry in ACTION_HANDLERS below, keyed by name.
 TOOLS = [
@@ -18,7 +22,9 @@ TOOLS = [
             "properties": {
                 "delay_minutes": {
                     "type": "integer",
-                    "description": "Minutes from now to send the reminder",
+                    "minimum": MIN_DELAY_MINUTES,
+                    "maximum": MAX_DELAY_MINUTES,
+                    "description": "Minutes from now to send the reminder (1 to 10080, i.e. one week)",
                 },
                 "text": {
                     "type": "string",
@@ -53,8 +59,18 @@ TOOLS = [
 
 
 async def set_reminder(input: dict, db: aiosqlite.Connection) -> str:
-    delay_minutes = int(input["delay_minutes"])
-    text = str(input["text"])[:200]
+    try:
+        delay_minutes = int(input["delay_minutes"])
+    except (TypeError, ValueError):
+        return "Reminder not scheduled: delay_minutes must be a whole number of minutes."
+    if not MIN_DELAY_MINUTES <= delay_minutes <= MAX_DELAY_MINUTES:
+        return (
+            f"Reminder not scheduled: delay must be between {MIN_DELAY_MINUTES} and "
+            f"{MAX_DELAY_MINUTES} minutes (one week)."
+        )
+    text = str(input["text"]).strip()[:200]
+    if not text:
+        return "Reminder not scheduled: reminder text is empty."
     await db.execute(
         "INSERT INTO reminders (text, due_at) VALUES (?, datetime('now', ? || ' minutes'))",
         (text, str(delay_minutes)),

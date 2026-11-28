@@ -17,15 +17,16 @@ const { dispatch, buildMessage, samePhone } = require('../shared/normalize');
 
 const router = express.Router();
 const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN;
+const TWILIO_WEBHOOK_URL = process.env.TWILIO_WEBHOOK_URL;
 const DUMB_PHONE = (process.env.DUMB_PHONE_NUMBER || '').trim();
 const CORE_BASE = (process.env.CORE_INGEST_URL || 'http://core:8000/ingest').replace('/ingest', '');
 
-async function forwardToReply(fromNumber, body) {
+async function forwardToReply(fromNumber, body, messageId) {
   const fetch = (await import('node-fetch')).default;
   const res = await fetch(`${CORE_BASE}/reply`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_number: fromNumber, body }),
+    body: JSON.stringify({ from_number: fromNumber, body, message_id: messageId || null }),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -34,13 +35,15 @@ async function forwardToReply(fromNumber, body) {
 }
 
 router.post('/webhook', express.urlencoded({ extended: false }), async (req, res) => {
-  if (TWILIO_AUTH_TOKEN && process.env.NODE_ENV === 'production') {
-    const signature = req.headers['x-twilio-signature'];
-    const url = process.env.TWILIO_WEBHOOK_URL;
-    const valid = twilio.validateRequest(TWILIO_AUTH_TOKEN, signature, url, req.body);
-    if (!valid) {
-      return res.status(403).send('<Response></Response>');
-    }
+  // Always verify Twilio's signature: without it anyone could forge a
+  // dumb-phone command. No auth token → the webhook is disabled.
+  if (!TWILIO_AUTH_TOKEN || !TWILIO_WEBHOOK_URL) {
+    console.error('[sms] TWILIO_AUTH_TOKEN and TWILIO_WEBHOOK_URL are required to accept Twilio webhooks — rejected');
+    return res.status(503).send('<Response></Response>');
+  }
+  const signature = req.headers['x-twilio-signature'];
+  if (!signature || !twilio.validateRequest(TWILIO_AUTH_TOKEN, signature, TWILIO_WEBHOOK_URL, req.body)) {
+    return res.status(403).send('<Response></Response>');
   }
 
   const { From, Body, MessageSid, NumMedia } = req.body;
@@ -50,7 +53,7 @@ router.post('/webhook', express.urlencoded({ extended: false }), async (req, res
   // core /reply strict-equality check passes.
   if (DUMB_PHONE && samePhone(From, DUMB_PHONE)) {
     try {
-      await forwardToReply(DUMB_PHONE, Body || '');
+      await forwardToReply(DUMB_PHONE, Body || '', MessageSid);
     } catch (err) {
       console.error('[sms] reply forward failed:', err.message);
     }
@@ -72,6 +75,7 @@ router.post('/webhook', express.urlencoded({ extended: false }), async (req, res
     group: null,
     metadata: {
       message_sid: MessageSid,
+      source_id: MessageSid || null,
       num_media: parseInt(NumMedia || '0', 10),
       to: req.body.To,
     },

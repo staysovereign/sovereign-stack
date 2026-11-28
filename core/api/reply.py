@@ -17,6 +17,8 @@ DUMB_PHONE = os.environ.get("DUMB_PHONE_NUMBER", "")
 class InboundSMS(BaseModel):
     from_number: str
     body: str
+    # Gateway-side message id, when the connector has one (for retry de-dup).
+    message_id: str | None = None
 
 
 async def _process_and_reply(body: str) -> None:
@@ -43,6 +45,12 @@ async def handle_reply(payload: InboundSMS, background_tasks: BackgroundTasks):
     """
     if DUMB_PHONE and payload.from_number != DUMB_PHONE:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not from dumb phone")
+
+    from reply.dedup import is_duplicate
+
+    if is_duplicate(payload.body, payload.message_id):
+        log.info("Ignoring duplicate dumb-phone command (webhook retry)")
+        return {"status": "duplicate"}
 
     background_tasks.add_task(_process_and_reply, payload.body)
     return {"status": "ok"}

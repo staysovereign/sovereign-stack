@@ -36,7 +36,13 @@ async function request(method, path, body) {
       clearToken();
       if (onUnauthorized) onUnauthorized();
     }
-    const text = await res.text();
+    let text = await res.text();
+    try {
+      const detail = JSON.parse(text).detail;
+      if (typeof detail === "string") text = detail;
+    } catch {
+      // not JSON — keep the raw body
+    }
     throw new Error(`${res.status} ${text}`);
   }
   if (res.status === 204) return null;

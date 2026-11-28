@@ -62,8 +62,12 @@ services:
       # listener only starts if these files exist. See docs/WHATSAPP_SETUP.md / README.
       - ./certs:/certs:ro
     ports:
-      - "4000:3000"
-      - "4443:3443"   # HTTPS webhook (capcom6 sms:received)
+      # Bound to CONNECTORS_BIND_ADDR (default: all interfaces, so a phone on
+      # the LAN can reach the webhooks). Set it to this host's LAN IP — or
+      # 127.0.0.1 if nothing off-host posts webhooks — to narrow exposure.
+      # Every inbound webhook also requires its shared secret (see .env).
+      - "${CONNECTORS_BIND_ADDR:-0.0.0.0}:4000:3000"
+      - "${CONNECTORS_BIND_ADDR:-0.0.0.0}:4443:3443"   # HTTPS webhook (capcom6 sms:received)
     depends_on:
       core:
         condition: service_healthy
@@ -80,7 +84,8 @@ services:
   # Pull a model after first start:
   #   docker compose exec ollama ollama pull llama3.2
   ollama:
-    image: ollama/ollama:latest
+    # Pinned: bump deliberately (make update pulls only these exact versions).
+    image: ollama/ollama:0.32.5
     volumes:
       - ollama_data:/root/.ollama
     restart: unless-stopped
@@ -97,7 +102,7 @@ services:
   # Requires first-time setup:  ./setup.sh --whatsapp
   # Then scan QR code:          docker compose logs -f mautrix
   synapse:
-    image: matrixdotorg/synapse:latest
+    image: matrixdotorg/synapse:v1.157.2
     profiles: [whatsapp]
     volumes:
       - synapse_data:/data
@@ -117,7 +122,10 @@ services:
 
   # ── mautrix-whatsapp (Matrix ↔ WhatsApp bridge) ──────────────────
   mautrix:
-    image: dock.mau.dev/mautrix/whatsapp:latest
+    # mautrix publishes rolling dev builds, so pin by digest (v26.07+dev.09ec71d2).
+    # To upgrade: docker pull dock.mau.dev/mautrix/whatsapp:latest, test, then
+    # update the digest from `docker image inspect --format '{{index .RepoDigests 0}}'`.
+    image: dock.mau.dev/mautrix/whatsapp:latest@sha256:f69d45a49b81d822b7d30372615ee2403f2bee21cfbe48d6f81df677e371e64f
     profiles: [whatsapp]
     # bridgev2 keeps config.yaml, registration.yaml and its DB together in /data.
     # Bind the host ./mautrix dir so config/registration are editable on the host.
@@ -137,7 +145,9 @@ services:
   # docs/WHATSAPP_SETUP.md for the bridgev2 setup pattern; distinct
   # appservice port (29319).
   mautrix-meta:
-    image: dock.mau.dev/mautrix/meta:ig-latest
+    # Pinned by digest (mautrix-instagram v26.07+dev.f3bfc547) — same upgrade
+    # procedure as mautrix-whatsapp above.
+    image: dock.mau.dev/mautrix/meta:ig-latest@sha256:4e4f0629f086bf48305b1b05bfc9f476bf517606edaff32685ccfb2b05f68aa2
     profiles: [whatsapp]
     volumes:
       - ./mautrix-meta:/data
@@ -152,7 +162,6 @@ volumes:
   sovereign_data:
   ollama_data:
   synapse_data:
-  mautrix_data:
   connector_data:
 
 networks:

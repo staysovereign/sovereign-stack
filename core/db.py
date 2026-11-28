@@ -204,6 +204,32 @@ CREATE TABLE IF NOT EXISTS reminders (
 )
 """
 
+# Durable inbox: every ingested message is written here *before* /ingest acks,
+# so a core restart can't lose messages sitting in the in-memory queues.
+# stage: 'engine' (awaiting evaluation) → 'delivery' (PASSed, awaiting SMS) → 'done'.
+# dedup_key (platform + connector-side id) drops webhook/connector retries.
+_CREATE_INBOX = """
+CREATE TABLE IF NOT EXISTS inbox (
+    message_id   TEXT PRIMARY KEY,
+    dedup_key    TEXT NOT NULL UNIQUE,
+    message_json TEXT NOT NULL,
+    stage        TEXT NOT NULL DEFAULT 'engine',
+    result_json  TEXT,
+    received_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+# Dashboard sessions. Only a SHA-256 of each token is stored, so a DB leak
+# doesn't hand out live sessions. Survives core restarts; expires after a TTL.
+_CREATE_AUTH_SESSIONS = """
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL
+)
+"""
+
 # ── Default settings ──────────────────────────────────────────────────────────
 DEFAULT_SETTINGS = {
     "quiet_hours_enabled": "false",
@@ -256,6 +282,8 @@ async def init_db() -> None:
         await db.execute(_CREATE_AUTH)
         await db.execute(_CREATE_AI_FOLLOWUP)
         await db.execute(_CREATE_REMINDERS)
+        await db.execute(_CREATE_INBOX)
+        await db.execute(_CREATE_AUTH_SESSIONS)
         await db.commit()
         await _migrate(db)
         await db.execute("INSERT OR IGNORE INTO auth (id) VALUES (1)")

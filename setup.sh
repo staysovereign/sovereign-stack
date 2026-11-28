@@ -47,8 +47,20 @@ patch_env() {
   fi
 }
 
-# Twilio webhook secret (used to validate Twilio signature in connectors)
-patch_env "TWILIO_WEBHOOK_SECRET" "$(gen_secret)"
+# Inbound SMS webhook secrets (required — the connectors reject webhooks
+# without them). Append ?secret=<value> to the webhook URL on the gateway side.
+ensure_env_secret() {
+  local key="$1"
+  if grep -q "^${key}=CHANGE_ME" .env 2>/dev/null || grep -q "^${key}=$" .env 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=$(gen_secret)|" .env
+    info "Generated ${key}"
+  elif ! grep -q "^${key}=" .env 2>/dev/null; then
+    echo "${key}=$(gen_secret)" >> .env
+    info "Generated ${key}"
+  fi
+}
+ensure_env_secret "ANDROID_SMS_GATEWAY_WEBHOOK_SECRET"
+ensure_env_secret "INFINIREACH_WEBHOOK_SECRET"
 
 # ── Ollama model ──────────────────────────────────────────────────────────────
 info "Pulling Ollama LLM (llama3.2) — this may take several minutes on first run…"
