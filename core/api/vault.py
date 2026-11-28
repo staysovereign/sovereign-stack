@@ -37,7 +37,12 @@ async def list_vault(
             "message_id": r["message_id"],
             "held_at": r["held_at"],
             "hold_reason": r["hold_reason"],
-            "needs_transcription": bool(r["needs_transcription"]),
+            "needs_transcription": r["needs_transcription"] == 1,
+            # voice notes only: "pending" | "done" | "failed"
+            "transcription": (
+                {1: "pending", 2: "failed"}.get(r["needs_transcription"], "done")
+                if msg["content"].get("type") == "voice" else None
+            ),
             "retrieved": bool(r["retrieved"]),
             "retrieved_at": r["retrieved_at"],
             "platform": msg["platform"],

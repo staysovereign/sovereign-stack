@@ -47,7 +47,11 @@ function VaultItem({ item, onRetrieve }) {
             reply from phone: <strong>r {name.split(" ")[0].toLowerCase()} your message</strong>
           </div>
         )}
-        {item.needs_transcription && <span className="badge">🎤 voice</span>}
+        {item.transcription && (
+          <span className="badge">
+            🎤 {{ pending: "transcribing…", done: "transcribed", failed: "couldn't transcribe" }[item.transcription]}
+          </span>
+        )}
       </div>
     </div>
   );

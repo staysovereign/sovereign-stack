@@ -65,6 +65,19 @@ def _synapse_check(url: str) -> Check:
     return Check("matrix", "Matrix server", run)
 
 
+def _transcriber_check(url: str) -> Check:
+    async def run(client: httpx.AsyncClient, db: aiosqlite.Connection) -> CheckResult:
+        try:
+            r = await client.get(f"{url.rstrip('/')}/health")
+        except httpx.HTTPError as exc:
+            return CheckResult("transcriber", "Voice transcription", False, f"unreachable ({type(exc).__name__})")
+        if r.status_code != 200:
+            return CheckResult("transcriber", "Voice transcription", False, f"HTTP {r.status_code}")
+        return CheckResult("transcriber", "Voice transcription", True)
+
+    return Check("transcriber", "Voice transcription", run)
+
+
 # How many of the most recent SMS sends must all have failed to call the
 # gateway "down". One failure can be a blip; several in a row is a pattern.
 SMS_FAILURE_RUN = 3
@@ -123,6 +136,10 @@ def configured_checks() -> list[Check]:
         if secret and user_id:
             url = os.environ.get(f"{prefix}_PROVISIONING_URL", default_url)
             checks.append(_bridge_check(name, label, url, secret, user_id))
+
+    tr = os.environ.get("TRANSCRIBER_URL", "")
+    if tr:
+        checks.append(_transcriber_check(tr))
 
     checks.append(Check("sms", "SMS gateway", _sms_gateway))
     checks.append(Check("backup", "Backups", _backups))

@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     from advisor.observer import run as advisor_run
     from reply.reminders import run as reminders_run
     from monitor.watchdog import run as watchdog_run
+    from voice.worker import run as voice_run
 
     await engine_recover()
 
@@ -40,10 +41,11 @@ async def lifespan(app: FastAPI):
     advisor_task   = asyncio.create_task(advisor_run(),    name="advisor")
     reminders_task = asyncio.create_task(reminders_run(),  name="reminders")
     watchdog_task  = asyncio.create_task(watchdog_run(),   name="watchdog")
+    voice_task     = asyncio.create_task(voice_run(),      name="voice")
 
     yield
 
-    for task in (engine_task, delivery_task, advisor_task, reminders_task, watchdog_task):
+    for task in (engine_task, delivery_task, advisor_task, reminders_task, watchdog_task, voice_task):
         task.cancel()
         try:
             await task

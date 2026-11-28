@@ -98,6 +98,30 @@ services:
       retries: 3
       start_period: 30s
 
+  # ── Transcriber (local Whisper — voice notes → text) ─────────────
+  # faster-whisper on CPU. The model (WHISPER_MODEL, default "small", ~470 MB)
+  # downloads once into whisper_models on first start, then runs offline.
+  # Audio never leaves this machine. Set TRANSCRIBER_URL in .env to enable.
+  transcriber:
+    build:
+      context: .
+      dockerfile: transcriber/Dockerfile
+    environment:
+      - WHISPER_MODEL=${WHISPER_MODEL:-small}
+      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-}
+      - WHISPER_CPU_THREADS=${WHISPER_CPU_THREADS:-4}
+    volumes:
+      - whisper_models:/models
+    restart: unless-stopped
+    networks:
+      - sovereign
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:9000/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s   # first start downloads the model
+
   # ── Synapse (Matrix homeserver — WhatsApp bridge only) ───────────
   # Requires first-time setup:  ./setup.sh --whatsapp
   # Then scan QR code:          docker compose logs -f mautrix
@@ -187,6 +211,7 @@ services:
 volumes:
   sovereign_data:
   ollama_data:
+  whisper_models:
   synapse_data:
   connector_data:
 

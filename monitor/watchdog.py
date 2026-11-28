@@ -31,7 +31,7 @@ class _QuietProbes(logging.Filter):
     """httpx logs every request at INFO; drop the watchdog's own periodic
     probes (thousands a day) but keep everything else, e.g. Claude calls."""
 
-    _MARKERS = ("/_matrix/provision/v3/whoami", ":8008/health")
+    _MARKERS = ("/_matrix/provision/v3/whoami", ":8008/health", ":9000/health")
 
     def filter(self, record: logging.LogRecord) -> bool:
         msg = record.getMessage()

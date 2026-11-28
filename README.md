@@ -204,6 +204,15 @@ Sovereign parses capcom6's payload automatically (sender from `phoneNumber`, tex
 
 Webhook retries are de-duplicated: core drops a repeated inbound message (same gateway message id) and a repeated dumb-phone command (same id, or the same text within 2 minutes), so a slow ack never sends your reply twice.
 
+### Voice notes → text (local Whisper)
+
+Voice notes from WhatsApp, Instagram and Telegram are transcribed **on this machine** by the `transcriber` service (faster-whisper, model `small` by default, int8 on CPU). The audio is fetched from Synapse / the Telegram Bot API and sent only to that local service; nothing goes to a cloud API. Claude can't do this anyway, because its API doesn't accept audio.
+
+- **Held voice notes** are transcribed in the background. The text becomes the message body, so `read N`, `list`, the Vault in the dashboard (🎤 *transcribed*), and the `ask` context show what was said.
+- **Urgent voice notes** are transcribed *before* the SMS goes out, so the SMS reads `[WA] Ana: Voice 12s: ven ya, es urgente` instead of `🎤 Voice note`. The transcript is made GSM-7 safe (accents stripped) so it fits in one SMS. If transcription takes more than 30 s, or the note is longer than 40 s (it couldn't finish in time), the SMS goes out without it.
+- Speed measured on an 8-thread laptop CPU: about **0.7 s per second of audio** with 4 threads. More threads were *slower* here (hyperthreads compete), and greedy decoding was 4× slower because it falls into repetition and retries. Tune with `WHISPER_CPU_THREADS` if your CPU differs.
+- Enable with `TRANSCRIBER_URL=http://transcriber:9000` in `.env`. On the first start the model (~470 MB) downloads once into the `whisper_models` volume; after that it loads offline. Use `WHISPER_MODEL=base` (faster, less accurate) or `medium` (slower, best), and `WHISPER_LANGUAGE=es` to skip language detection.
+
 ### Health alerts
 
 Core runs a watchdog that checks, every 2 minutes, the things whose failure would otherwise look like a quiet day:
@@ -213,6 +222,8 @@ Core runs a watchdog that checks, every 2 minutes, the things whose failure woul
 | Matrix server | Synapse's `/health` is unreachable |
 | WhatsApp / Instagram | the bridge is unreachable, has no login, or the login isn't `CONNECTED` (e.g. `BAD_CREDENTIALS` after WhatsApp unlinks the device) |
 | SMS gateway | the last 3 real sends all failed |
+| Voice transcription | the local transcriber isn't answering (only if `TRANSCRIBER_URL` is set) |
+| Backups | the last good backup is more than 48 h old (only once a backup has run) |
 
 If a check stays failing for ~6 minutes you get an SMS such as `SOVEREIGN ALERT: WhatsApp down since 14:02 UTC - BAD_CREDENTIALS`, repeated every 24 h while it lasts, and a short "back online" SMS when it recovers. Alerts wait for quiet hours to end rather than waking you. (An SMS-gateway alert can only arrive once the gateway works again, so it's phrased as a recap pointing you at the Vault.) The `status` command adds a `Links:` line, and **Settings → Connections** in the dashboard shows each check.
 
