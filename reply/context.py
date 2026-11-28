@@ -31,7 +31,7 @@ async def recent_activity_summary(db: aiosqlite.Connection, limit: int = 8) -> s
     lines: list[str] = []
 
     if sessions:
-        lines.append("Recent delivered (urgent) messages:")
+        lines.append("Recent conversations (urgent messages delivered to you; '(you)' = sent by you):")
         for r in sessions:
             name = r["sender_name"] or r["sender_id"]
             lines.append(f"- {name} [{r['platform']}] {r['created_at'][:16]}: {r['sms_body'][:60]}")

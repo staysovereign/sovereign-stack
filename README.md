@@ -285,6 +285,7 @@ When your dumb phone receives an urgent message, you have a 15-minute reply wind
 r Sounds good, call you back    → reply to most recent urgent message
 r mama I'll be home soon        → reply to last message from contact "mama"
 r 2 On my way                   → reply to 2nd most recent message
+m mama I'm safe, call me        → write FIRST to a Council member (opens the chat if needed)
 list                            → see recent held messages
 read 3                          → read full content of message #3
 status                          → vault summary
@@ -296,6 +297,14 @@ world add Simon to the council  → promote a recent contact to VIP — experime
 ```
 
 Sovereign sends a confirmation SMS back after each command.
+
+**Starting a conversation (`m`).** `r` can only answer someone who has already reached you. `m <name> <message>` writes first, which is what you need in an emergency, to anyone **on your Council**. For WhatsApp/Instagram the bridge finds the existing chat from the member's stored number/id, or opens a new one. Telegram uses the member's user id; email and SMS use the stored address or number.
+
+- The name can be several words (`m ana lopez ...`). It matches whole words, accents ignored, so `mama` finds *Mamá* but `ana` doesn't find *Mariana*.
+- If more than one member matches, nothing is sent. You get `Which one? Ana López, Ana Ruiz…` back.
+- Only Council members can be written to first, so a typo can't message a stranger.
+- After an `m`, that person becomes your active conversation for 15 minutes, so a quick `r …` follow-up goes to them, not to whoever texted you last.
+- WhatsApp/Instagram need the bridge provisioning secrets in `.env` (the same ones the health watchdog uses).
 
 `ask` (Ollama, local, free) and `world` (Claude, cloud, opt-in) are experimental — setup, cost tuning, the actions `world` can take, and known limitations are covered under [Experimental AI SMS commands](#experimental-ai-sms-commands) in Configuration above.
 

@@ -44,6 +44,10 @@ async def _dispatch(cmd: ParsedCommand, db: aiosqlite.Connection) -> str:
     if cmd.type == CommandType.ASK_WORLD:
         return await _cmd_ask_world(cmd.text, db)
 
+    if cmd.type == CommandType.MESSAGE:
+        from reply.outreach import send_to_council
+        return await send_to_council(cmd.text, db)
+
     if cmd.type == CommandType.REPLY_LATEST:
         return await _cmd_reply_session(await get_active_session(db), cmd.text, db)
 
